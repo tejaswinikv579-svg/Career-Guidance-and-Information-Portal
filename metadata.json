@@ -1,0 +1,6 @@
+{
+  "name": "Career Guidance and Information Portal",
+  "description": "A responsive college student portal to explore career paths, courses, skills, sample jobs and internships, take a career assessment quiz, and manage content through an admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
