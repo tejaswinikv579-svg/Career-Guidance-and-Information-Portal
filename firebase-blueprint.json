@@ -1,0 +1,353 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Authenticated portal user with role-based access control and teacher approval status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "department": { "type": "string", "maxLength": 120 },
+        "yearOfStudy": { "type": "string", "maxLength": 40 },
+        "employeeId": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "Admin Marker",
+      "description": "Trusted administrator membership marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "Career": {
+      "title": "Career Track",
+      "description": "Structured career guidance profile managed by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Software Development",
+            "Web Development",
+            "Data Science",
+            "AI",
+            "Cybersecurity",
+            "Government Jobs",
+            "Banking",
+            "Business and Management",
+            "Higher Education and Research"
+          ]
+        },
+        "shortDescription": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "qualification": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "technicalSkills": { "type": "array" },
+        "softSkills": { "type": "array" },
+        "opportunities": { "type": "array" },
+        "learningPath": { "type": "array" },
+        "averageGrowthOutlook": { "type": "string", "maxLength": 400 },
+        "featured": { "type": "boolean" },
+        "recommendedCourseIds": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["portal"] },
+        "createdByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "category",
+        "shortDescription",
+        "description",
+        "qualification",
+        "technicalSkills",
+        "softSkills",
+        "opportunities",
+        "learningPath",
+        "averageGrowthOutlook",
+        "featured",
+        "recommendedCourseIds",
+        "visibility",
+        "createdByUserId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Course guide added by admin or approved teacher/placement staff.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "shortDescription": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "duration": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "level": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
+        "eligibility": { "type": "string", "maxLength": 400 },
+        "skillsCovered": { "type": "array" },
+        "learningResourceIds": { "type": "array" },
+        "learningResourceLink": { "type": "string", "maxLength": 500, "pattern": "^https?://.+" },
+        "certificationInfo": { "type": "string", "maxLength": 600 },
+        "provider": { "type": "string", "maxLength": 150 },
+        "popular": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["portal"] },
+        "createdByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByRole": { "type": "string", "enum": ["teacher", "admin"] },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "category",
+        "shortDescription",
+        "description",
+        "duration",
+        "level",
+        "eligibility",
+        "skillsCovered",
+        "learningResourceIds",
+        "certificationInfo",
+        "provider",
+        "popular",
+        "visibility",
+        "createdByUserId",
+        "createdByRole",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Job": {
+      "title": "Job or Interview Link",
+      "description": "Job listing, placement drive, internship, or interview link posted by admin or approved teacher.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "company": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "qualifications": { "type": "string", "maxLength": 400 },
+        "skills": { "type": "array" },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "workMode": { "type": "string", "enum": ["On-site", "Remote", "Hybrid"] },
+        "type": { "type": "string", "enum": ["Internship", "Full-Time", "Part-Time", "Campus Placement", "Interview Link"] },
+        "deadline": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "applicationLink": { "type": "string", "minLength": 8, "maxLength": 500, "pattern": "^https?://.+" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isSampleEntry": { "type": "boolean" },
+        "postedAt": { "type": "string", "maxLength": 30 },
+        "visibility": { "type": "string", "enum": ["portal"] },
+        "createdByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByRole": { "type": "string", "enum": ["teacher", "admin"] },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "company",
+        "qualifications",
+        "skills",
+        "location",
+        "workMode",
+        "type",
+        "deadline",
+        "applicationLink",
+        "description",
+        "isSampleEntry",
+        "postedAt",
+        "visibility",
+        "createdByUserId",
+        "createdByRole",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Internship": {
+      "title": "Internship",
+      "description": "Internship listing posted by admin or approved teacher.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "company": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "qualifications": { "type": "string", "maxLength": 400 },
+        "skills": { "type": "array" },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "workMode": { "type": "string", "enum": ["On-site", "Remote", "Hybrid"] },
+        "duration": { "type": "string", "maxLength": 60 },
+        "stipendInfo": { "type": "string", "maxLength": 200 },
+        "deadline": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "applicationLink": { "type": "string", "minLength": 8, "maxLength": 500, "pattern": "^https?://.+" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isSampleEntry": { "type": "boolean" },
+        "postedAt": { "type": "string", "maxLength": 30 },
+        "visibility": { "type": "string", "enum": ["portal"] },
+        "createdByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByRole": { "type": "string", "enum": ["teacher", "admin"] },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "company",
+        "qualifications",
+        "skills",
+        "location",
+        "workMode",
+        "duration",
+        "stipendInfo",
+        "deadline",
+        "applicationLink",
+        "description",
+        "isSampleEntry",
+        "postedAt",
+        "visibility",
+        "createdByUserId",
+        "createdByRole",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LearningResource": {
+      "title": "Learning Resource",
+      "description": "Curated external learning link managed by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "url": { "type": "string", "minLength": 8, "maxLength": 500, "pattern": "^https?://.+" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "format": { "type": "string", "enum": ["Documentation", "Course", "Interactive Guide", "Practice Platform", "Video Series"] },
+        "description": { "type": "string", "maxLength": 800 },
+        "visibility": { "type": "string", "enum": ["portal"] },
+        "createdByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "provider",
+        "url",
+        "category",
+        "format",
+        "description",
+        "visibility",
+        "createdByUserId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Skill": {
+      "title": "Skill",
+      "description": "Skill development item with topics and linked resource IDs.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Technical", "Soft Skills", "Placement Preparation"] },
+        "description": { "type": "string", "maxLength": 800 },
+        "keyTopics": { "type": "array" },
+        "resourceIds": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["portal"] },
+        "createdByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "category",
+        "description",
+        "keyTopics",
+        "resourceIds",
+        "visibility",
+        "createdByUserId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuizResult": {
+      "title": "Quiz Result",
+      "description": "Saved Career Assessment Quiz attempt belonging strictly to a student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "takenAt": { "type": "string", "maxLength": 40 },
+        "answers": { "type": "object" },
+        "topCareers": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "takenAt", "answers", "topCareers", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "Contact Message",
+      "description": "Support inquiry submitted by a signed-in user and reviewed by administrators.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["New", "Reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user profiles and role/approval metadata keyed by Firebase Auth UID."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted administrator membership markers."
+    },
+    "/careers/{careerId}": {
+      "schema": { "$ref": "#/entities/Career" },
+      "description": "Career tracks readable by signed-in users and writable by admins only."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Courses readable by signed-in users, managed by approved teachers (own) or admins (all)."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/Job" },
+      "description": "Jobs and interview links readable by signed-in users, managed by approved teachers (own) or admins (all)."
+    },
+    "/internships/{internshipId}": {
+      "schema": { "$ref": "#/entities/Internship" },
+      "description": "Internships readable by signed-in users, managed by approved teachers (own) or admins (all)."
+    },
+    "/skills/{skillId}": {
+      "schema": { "$ref": "#/entities/Skill" },
+      "description": "Skill guides readable by signed-in users and writable by admins only."
+    },
+    "/learning_resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/LearningResource" },
+      "description": "Learning resources readable by signed-in users and writable by admins only."
+    },
+    "/quiz_results/{resultId}": {
+      "schema": { "$ref": "#/entities/QuizResult" },
+      "description": "Private student quiz attempts readable by owning student or admins only."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact inquiries creatable by signed-in verified users and readable/managed by admins only."
+    }
+  }
+}

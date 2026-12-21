@@ -102,13 +102,18 @@ function toSessionUser(user: UserRecord): SessionUser {
   };
 }
 
+const FIREBASE_SESSION_FLAG = 'cgp_session_provider';
+
 function getCurrentSessionInternal(): SessionUser | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SessionUser;
     if (!parsed || !parsed.id || !parsed.role) return null;
-    // Re-verify account still exists & approved status for teachers
+    if (localStorage.getItem(FIREBASE_SESSION_FLAG) === 'firebase') {
+      return parsed;
+    }
+    // Re-verify account still exists & approved status for local accounts
     const dbUser = readTable('users').find((u) => u.id === parsed.id);
     if (!dbUser) {
       localStorage.removeItem(SESSION_KEY);
@@ -269,7 +274,78 @@ export const dataService = {
   },
 
   clearSession(): void {
+    localStorage.removeItem(FIREBASE_SESSION_FLAG);
     localStorage.removeItem(SESSION_KEY);
+  },
+
+  setFirebaseSession(sessionUser: SessionUser): void {
+    localStorage.setItem(FIREBASE_SESSION_FLAG, 'firebase');
+    localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser));
+  },
+
+  applyCloudSnapshot(snapshot: {
+    careers?: CareerRecord[];
+    courses?: CourseRecord[];
+    jobs?: JobRecord[];
+    internships?: InternshipRecord[];
+    skills?: SkillRecord[];
+    learning_resources?: LearningResourceRecord[];
+    quiz_results?: QuizResultRecord[];
+    contact_messages?: ContactMessageRecord[];
+    users?: SessionUser[];
+  }): void {
+    if (snapshot.careers && snapshot.careers.length > 0) {
+      writeTable('careers', snapshot.careers);
+    }
+    if (snapshot.courses && snapshot.courses.length > 0) {
+      writeTable('courses', snapshot.courses);
+    }
+    if (snapshot.jobs && snapshot.jobs.length > 0) {
+      writeTable('jobs', snapshot.jobs);
+    }
+    if (snapshot.internships && snapshot.internships.length > 0) {
+      writeTable('internships', snapshot.internships);
+    }
+    if (snapshot.skills && snapshot.skills.length > 0) {
+      writeTable('skills', snapshot.skills);
+    }
+    if (snapshot.learning_resources && snapshot.learning_resources.length > 0) {
+      writeTable('learning_resources', snapshot.learning_resources);
+    }
+    if (snapshot.quiz_results && snapshot.quiz_results.length > 0) {
+      const merged = new Map<string, QuizResultRecord>();
+      readTable('quiz_results').forEach((item) => merged.set(item.id, item));
+      snapshot.quiz_results.forEach((item) => merged.set(item.id, item));
+      writeTable('quiz_results', Array.from(merged.values()));
+    }
+    if (snapshot.contact_messages && snapshot.contact_messages.length > 0) {
+      const merged = new Map<string, ContactMessageRecord>();
+      readTable('contact_messages').forEach((item) => merged.set(item.id, item));
+      snapshot.contact_messages.forEach((item) => merged.set(item.id, item));
+      writeTable('contact_messages', Array.from(merged.values()));
+    }
+    if (snapshot.users && snapshot.users.length > 0) {
+      const existingUsers = readTable('users');
+      const byId = new Map<string, UserRecord>();
+      existingUsers.forEach((u) => byId.set(u.id, u));
+      snapshot.users.forEach((cu) => {
+        const prev = byId.get(cu.id);
+        byId.set(cu.id, {
+          id: cu.id,
+          name: cu.name,
+          email: cu.email,
+          role: cu.role,
+          department: cu.department,
+          yearOfStudy: cu.yearOfStudy,
+          employeeId: cu.employeeId,
+          approvalStatus: cu.approvalStatus ?? 'approved',
+          createdAt: cu.createdAt || prev?.createdAt || new Date().toISOString(),
+          passwordSalt: prev?.passwordSalt ?? 'cloud-auth',
+          passwordHash: prev?.passwordHash ?? 'cloud-auth',
+        });
+      });
+      writeTable('users', Array.from(byId.values()));
+    }
   },
 
   async registerStudent(input: {
@@ -305,6 +381,7 @@ export const dataService = {
 
     writeTable('users', [newUser, ...users]);
     const sessionUser = toSessionUser(newUser);
+    localStorage.removeItem(FIREBASE_SESSION_FLAG);
     localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser));
     return { user: sessionUser };
   },
@@ -389,11 +466,13 @@ export const dataService = {
     }
 
     const sessionUser = toSessionUser(found);
+    localStorage.removeItem(FIREBASE_SESSION_FLAG);
     localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser));
     return { user: sessionUser };
   },
 
   logout(): void {
+    localStorage.removeItem(FIREBASE_SESSION_FLAG);
     localStorage.removeItem(SESSION_KEY);
   },
 
@@ -684,7 +763,9 @@ export const dataService = {
   // ---------------- Contact Messages CRUD ----------------
   getContactMessages(): ContactMessageRecord[] {
     requireRole(['admin']);
-    return [...readTable('contact_messages')].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return [...readTable('contact_messages')].sort((a, b) =>
+      String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))
+    );
   },
   createContactMessage(
     payload: Pick<ContactMessageRecord, 'name' | 'email' | 'subject' | 'message'>

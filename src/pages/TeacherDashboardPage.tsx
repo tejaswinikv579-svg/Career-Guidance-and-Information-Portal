@@ -3,6 +3,12 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Plus, Pencil, Trash2, X, ExternalLink, Briefcase, BookOpen } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { dataService } from '../services/dataService';
+import {
+  saveJobToCloud,
+  deleteJobFromCloud,
+  saveCourseToCloud,
+  deleteCourseFromCloud,
+} from '../services/firebaseSyncService';
 import type { CourseRecord, JobRecord, OpportunityType } from '../types/models';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { EmptyState, InlineNotice } from '../components/FeedbackStates';
@@ -25,7 +31,7 @@ function splitCsv(value: string): string[] {
 }
 
 export function TeacherDashboardPage() {
-  const { user } = useAuth();
+  const { user, isCloudUser, syncingCloud } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -53,6 +59,12 @@ export function TeacherDashboardPage() {
       navigate(location.pathname, { replace: true, state: {} });
     }
   }, [location, navigate]);
+
+  useEffect(() => {
+    if (!syncingCloud) {
+      setRefreshTick((t) => t + 1);
+    }
+  }, [syncingCloud]);
 
   if (!user) return null;
 
@@ -141,12 +153,15 @@ export function TeacherDashboardPage() {
     setModalOpen(true);
   };
 
-  const handleSave = (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
     const str = (k: string) => String(formState[k] ?? '').trim();
 
     try {
+      let cloudWarning: string | null = null;
+      let successMsg = '';
+
       if (modalEntity === 'job') {
         if (!str('title') || !str('company') || !str('location') || !str('deadline')) {
           setFormError('Title, company, location, and deadline are required.');
@@ -170,15 +185,18 @@ export function TeacherDashboardPage() {
           isSampleEntry: false,
           postedAt: new Date().toISOString().slice(0, 10),
         };
-        if (editingId) {
-          dataService.updateJob(editingId, payload);
-          setBanner({ type: 'success', text: `Updated "${payload.title}".` });
-        } else {
-          dataService.createJob(payload);
-          setBanner({
-            type: 'success',
-            text: `Posted "${payload.title}". It is now live on the student Jobs & Internships page.`,
-          });
+        const saved = editingId
+          ? dataService.updateJob(editingId, payload)
+          : dataService.createJob(payload);
+        successMsg = editingId
+          ? `Updated "${payload.title}".`
+          : `Posted "${payload.title}". It is now live on the student Jobs & Internships page.`;
+        if (isCloudUser && saved) {
+          try {
+            await saveJobToCloud(saved, !editingId, 'teacher');
+          } catch (cloudErr) {
+            cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud sync failed.';
+          }
         }
       } else {
         if (!str('name') || !str('description') || !str('duration')) {
@@ -204,16 +222,25 @@ export function TeacherDashboardPage() {
           provider: `${user.department || 'Placement Department'}`,
           popular: false,
         };
-        if (editingId) {
-          dataService.updateCourse(editingId, payload);
-          setBanner({ type: 'success', text: `Updated course "${payload.name}".` });
-        } else {
-          dataService.createCourse(payload);
-          setBanner({
-            type: 'success',
-            text: `Added course "${payload.name}". It is now live on the student Courses page.`,
-          });
+        const saved = editingId
+          ? dataService.updateCourse(editingId, payload)
+          : dataService.createCourse(payload);
+        successMsg = editingId
+          ? `Updated course "${payload.name}".`
+          : `Added course "${payload.name}". It is now live on the student Courses page.`;
+        if (isCloudUser && saved) {
+          try {
+            await saveCourseToCloud(saved, !editingId, 'teacher');
+          } catch (cloudErr) {
+            cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud sync failed.';
+          }
         }
+      }
+
+      if (cloudWarning) {
+        setBanner({ type: 'warning', text: `${successMsg} Saved locally, but cloud sync failed: ${cloudWarning}` });
+      } else {
+        setBanner({ type: 'success', text: successMsg });
       }
 
       setModalOpen(false);
@@ -223,7 +250,7 @@ export function TeacherDashboardPage() {
     }
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
       if (deleteTarget.entity === 'job') {
@@ -231,7 +258,28 @@ export function TeacherDashboardPage() {
       } else {
         dataService.deleteCourse(deleteTarget.id);
       }
-      setBanner({ type: 'success', text: `Deleted "${deleteTarget.label}".` });
+
+      let cloudWarning: string | null = null;
+      if (isCloudUser) {
+        try {
+          if (deleteTarget.entity === 'job') {
+            await deleteJobFromCloud(deleteTarget.id);
+          } else {
+            await deleteCourseFromCloud(deleteTarget.id);
+          }
+        } catch (cloudErr) {
+          cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud delete failed.';
+        }
+      }
+
+      if (cloudWarning) {
+        setBanner({
+          type: 'warning',
+          text: `Deleted "${deleteTarget.label}" locally, but cloud sync failed: ${cloudWarning}`,
+        });
+      } else {
+        setBanner({ type: 'success', text: `Deleted "${deleteTarget.label}".` });
+      }
       setDeleteTarget(null);
       reload();
     } catch (err) {

@@ -1,0 +1,567 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------- Global Primitives ----------------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'tejaswinikv579@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function isApprovedTeacher() {
+      return isVerifiedUser()
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.role == 'teacher'
+        && get(userDocPath(request.auth.uid)).data.approvalStatus == 'approved';
+    }
+
+    function isStudent() {
+      return isVerifiedUser()
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.role == 'student';
+    }
+
+    function isValidUrl(url) {
+      return url is string && url.size() >= 8 && url.size() <= 500 && url.matches('^https?://.+');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 3 && email.size() <= 200 && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // ---------------- Validation Blueprints ----------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'approvalStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'approvalStatus', 'department', 'yearOfStudy', 'employeeId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidEmail(data.email)
+        && data.role in ['student', 'teacher', 'admin']
+        && data.approvalStatus in ['pending', 'approved', 'rejected']
+        && isOptionalString(data, 'department', 120)
+        && isOptionalString(data, 'yearOfStudy', 40)
+        && isOptionalString(data, 'employeeId', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'grantedAt'])
+        && isValidId(data.uid)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidCareer(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'shortDescription', 'description', 'qualification',
+          'technicalSkills', 'softSkills', 'opportunities', 'learningPath',
+          'averageGrowthOutlook', 'featured', 'recommendedCourseIds', 'visibility',
+          'createdByUserId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'shortDescription', 'description', 'qualification',
+          'technicalSkills', 'softSkills', 'opportunities', 'learningPath',
+          'averageGrowthOutlook', 'featured', 'recommendedCourseIds', 'visibility',
+          'createdByUserId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category in [
+          'Software Development', 'Web Development', 'Data Science', 'AI',
+          'Cybersecurity', 'Government Jobs', 'Banking',
+          'Business and Management', 'Higher Education and Research'
+        ]
+        && data.shortDescription is string && data.shortDescription.size() >= 1 && data.shortDescription.size() <= 400
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 2500
+        && data.qualification is string && data.qualification.size() >= 1 && data.qualification.size() <= 400
+        && isValidStringList(data.technicalSkills, 20)
+        && isValidStringList(data.softSkills, 20)
+        && isValidStringList(data.opportunities, 20)
+        && isValidStringList(data.learningPath, 20)
+        && data.averageGrowthOutlook is string && data.averageGrowthOutlook.size() <= 400
+        && data.featured is bool
+        && isValidStringList(data.recommendedCourseIds, 20)
+        && data.visibility == 'portal'
+        && isValidId(data.createdByUserId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'shortDescription', 'description', 'duration',
+          'level', 'eligibility', 'skillsCovered', 'learningResourceIds',
+          'certificationInfo', 'provider', 'popular', 'visibility',
+          'createdByUserId', 'createdByRole', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'category', 'shortDescription', 'description', 'duration',
+          'level', 'eligibility', 'skillsCovered', 'learningResourceIds',
+          'learningResourceLink', 'certificationInfo', 'provider', 'popular', 'visibility',
+          'createdByUserId', 'createdByRole', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 150
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.shortDescription is string && data.shortDescription.size() >= 1 && data.shortDescription.size() <= 400
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 2500
+        && data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 60
+        && data.level in ['Beginner', 'Intermediate', 'Advanced']
+        && data.eligibility is string && data.eligibility.size() <= 400
+        && isValidStringList(data.skillsCovered, 25)
+        && isValidStringList(data.learningResourceIds, 20)
+        && (!('learningResourceLink' in data) || isValidUrl(data.learningResourceLink))
+        && data.certificationInfo is string && data.certificationInfo.size() <= 600
+        && data.provider is string && data.provider.size() <= 150
+        && data.popular is bool
+        && data.visibility == 'portal'
+        && isValidId(data.createdByUserId)
+        && data.createdByRole in ['teacher', 'admin']
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJob(data) {
+      return data.keys().hasAll([
+          'title', 'company', 'qualifications', 'skills', 'location', 'workMode',
+          'type', 'deadline', 'applicationLink', 'description', 'isSampleEntry',
+          'postedAt', 'visibility', 'createdByUserId', 'createdByRole', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'company', 'qualifications', 'skills', 'location', 'workMode',
+          'type', 'deadline', 'applicationLink', 'description', 'isSampleEntry',
+          'postedAt', 'visibility', 'createdByUserId', 'createdByRole', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 150
+        && data.company is string && data.company.size() >= 1 && data.company.size() <= 150
+        && data.qualifications is string && data.qualifications.size() <= 400
+        && isValidStringList(data.skills, 20)
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && data.workMode in ['On-site', 'Remote', 'Hybrid']
+        && data.type in ['Internship', 'Full-Time', 'Part-Time', 'Campus Placement', 'Interview Link']
+        && data.deadline is string && data.deadline.size() >= 4 && data.deadline.size() <= 30
+        && isValidUrl(data.applicationLink)
+        && data.description is string && data.description.size() <= 2000
+        && data.isSampleEntry is bool
+        && data.postedAt is string && data.postedAt.size() <= 30
+        && data.visibility == 'portal'
+        && isValidId(data.createdByUserId)
+        && data.createdByRole in ['teacher', 'admin']
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInternship(data) {
+      return data.keys().hasAll([
+          'title', 'company', 'qualifications', 'skills', 'location', 'workMode',
+          'duration', 'stipendInfo', 'deadline', 'applicationLink', 'description',
+          'isSampleEntry', 'postedAt', 'visibility', 'createdByUserId', 'createdByRole',
+          'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'company', 'qualifications', 'skills', 'location', 'workMode',
+          'duration', 'stipendInfo', 'deadline', 'applicationLink', 'description',
+          'isSampleEntry', 'postedAt', 'visibility', 'createdByUserId', 'createdByRole',
+          'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 150
+        && data.company is string && data.company.size() >= 1 && data.company.size() <= 150
+        && data.qualifications is string && data.qualifications.size() <= 400
+        && isValidStringList(data.skills, 20)
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && data.workMode in ['On-site', 'Remote', 'Hybrid']
+        && data.duration is string && data.duration.size() <= 60
+        && data.stipendInfo is string && data.stipendInfo.size() <= 200
+        && data.deadline is string && data.deadline.size() >= 4 && data.deadline.size() <= 30
+        && isValidUrl(data.applicationLink)
+        && data.description is string && data.description.size() <= 2000
+        && data.isSampleEntry is bool
+        && data.postedAt is string && data.postedAt.size() <= 30
+        && data.visibility == 'portal'
+        && isValidId(data.createdByUserId)
+        && data.createdByRole in ['teacher', 'admin']
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSkill(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'description', 'keyTopics', 'resourceIds',
+          'visibility', 'createdByUserId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'category', 'description', 'keyTopics', 'resourceIds',
+          'visibility', 'createdByUserId', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.category in ['Technical', 'Soft Skills', 'Placement Preparation']
+        && data.description is string && data.description.size() <= 800
+        && isValidStringList(data.keyTopics, 15)
+        && isValidStringList(data.resourceIds, 15)
+        && data.visibility == 'portal'
+        && isValidId(data.createdByUserId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningResource(data) {
+      return data.keys().hasAll([
+          'title', 'provider', 'url', 'category', 'format', 'description',
+          'visibility', 'createdByUserId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'provider', 'url', 'category', 'format', 'description',
+          'visibility', 'createdByUserId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 150
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 120
+        && isValidUrl(data.url)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.format in ['Documentation', 'Course', 'Interactive Guide', 'Practice Platform', 'Video Series']
+        && data.description is string && data.description.size() <= 800
+        && data.visibility == 'portal'
+        && isValidId(data.createdByUserId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuizResult(data) {
+      return data.keys().hasAll(['userId', 'userName', 'userEmail', 'takenAt', 'answers', 'topCareers', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'userEmail', 'takenAt', 'answers', 'topCareers', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && isValidEmail(data.userEmail)
+        && data.takenAt is string && data.takenAt.size() <= 40
+        && data.answers is map && data.answers.size() <= 30
+        && data.topCareers is list && data.topCareers.size() <= 3 && (data.topCareers.size() == 0 || data.topCareers[0] is map)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['senderUid', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['senderUid', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.senderUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && isValidEmail(data.email)
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 180
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 2000
+        && data.status in ['New', 'Reviewed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------- Connection Probe ----------------
+    match /test/{docId} {
+      allow get: if isSignedIn() && docId == 'connection';
+    }
+
+    // ---------------- Admin Markers ----------------
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminMarker(incoming()) && incoming().uid == userId && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // ---------------- Users (PII Isolated) ----------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().uid == userId
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()) ||
+          (incoming().role == 'student' && incoming().approvalStatus == 'approved') ||
+          (incoming().role == 'teacher' && incoming().approvalStatus == 'pending')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'approvalStatus', 'name', 'department', 'yearOfStudy', 'employeeId', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'yearOfStudy', 'employeeId', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // ---------------- Careers (Admin manages, Signed-in views) ----------------
+    match /careers/{careerId} {
+      allow get: if isSignedIn() && isValidId(careerId);
+      allow list: if isSignedIn() && resource.data.visibility == 'portal';
+      allow create: if isAdmin()
+        && isValidId(careerId)
+        && isValidCareer(incoming())
+        && incoming().createdByUserId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(careerId)
+        && isValidCareer(incoming())
+        && incoming().createdByUserId == existing().createdByUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'shortDescription', 'description', 'qualification',
+          'technicalSkills', 'softSkills', 'opportunities', 'learningPath',
+          'averageGrowthOutlook', 'featured', 'recommendedCourseIds', 'visibility', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(careerId);
+    }
+
+    // ---------------- Courses (Teacher owns own, Admin manages all) ----------------
+    match /courses/{courseId} {
+      allow get: if isSignedIn() && isValidId(courseId);
+      allow list: if isSignedIn() && resource.data.visibility == 'portal';
+      allow create: if isVerifiedUser()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().createdByUserId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().createdByRole == 'admin') ||
+          (isApprovedTeacher() && incoming().createdByRole == 'teacher')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().createdByUserId == existing().createdByUserId
+        && incoming().createdByRole == existing().createdByRole
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'shortDescription', 'description', 'duration',
+          'level', 'eligibility', 'skillsCovered', 'learningResourceIds',
+          'learningResourceLink', 'certificationInfo', 'provider', 'popular', 'visibility', 'updatedAt'
+        ])
+        && (
+          isAdmin() ||
+          (isApprovedTeacher() && existing().createdByUserId == request.auth.uid)
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(courseId)
+        && (
+          isAdmin() ||
+          (isApprovedTeacher() && existing().createdByUserId == request.auth.uid)
+        );
+    }
+
+    // ---------------- Jobs & Interview Links (Teacher owns own, Admin manages all) ----------------
+    match /jobs/{jobId} {
+      allow get: if isSignedIn() && isValidId(jobId);
+      allow list: if isSignedIn() && resource.data.visibility == 'portal';
+      allow create: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidJob(incoming())
+        && incoming().createdByUserId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().createdByRole == 'admin') ||
+          (isApprovedTeacher() && incoming().createdByRole == 'teacher')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidJob(incoming())
+        && incoming().createdByUserId == existing().createdByUserId
+        && incoming().createdByRole == existing().createdByRole
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'company', 'qualifications', 'skills', 'location', 'workMode',
+          'type', 'deadline', 'applicationLink', 'description', 'isSampleEntry',
+          'postedAt', 'visibility', 'updatedAt'
+        ])
+        && (
+          isAdmin() ||
+          (isApprovedTeacher() && existing().createdByUserId == request.auth.uid)
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(jobId)
+        && (
+          isAdmin() ||
+          (isApprovedTeacher() && existing().createdByUserId == request.auth.uid)
+        );
+    }
+
+    // ---------------- Internships (Teacher owns own, Admin manages all) ----------------
+    match /internships/{internshipId} {
+      allow get: if isSignedIn() && isValidId(internshipId);
+      allow list: if isSignedIn() && resource.data.visibility == 'portal';
+      allow create: if isVerifiedUser()
+        && isValidId(internshipId)
+        && isValidInternship(incoming())
+        && incoming().createdByUserId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().createdByRole == 'admin') ||
+          (isApprovedTeacher() && incoming().createdByRole == 'teacher')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(internshipId)
+        && isValidInternship(incoming())
+        && incoming().createdByUserId == existing().createdByUserId
+        && incoming().createdByRole == existing().createdByRole
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'company', 'qualifications', 'skills', 'location', 'workMode',
+          'duration', 'stipendInfo', 'deadline', 'applicationLink', 'description',
+          'isSampleEntry', 'postedAt', 'visibility', 'updatedAt'
+        ])
+        && (
+          isAdmin() ||
+          (isApprovedTeacher() && existing().createdByUserId == request.auth.uid)
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(internshipId)
+        && (
+          isAdmin() ||
+          (isApprovedTeacher() && existing().createdByUserId == request.auth.uid)
+        );
+    }
+
+    // ---------------- Skills (Admin manages, Signed-in views) ----------------
+    match /skills/{skillId} {
+      allow get: if isSignedIn() && isValidId(skillId);
+      allow list: if isSignedIn() && resource.data.visibility == 'portal';
+      allow create: if isAdmin()
+        && isValidId(skillId)
+        && isValidSkill(incoming())
+        && incoming().createdByUserId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(skillId)
+        && isValidSkill(incoming())
+        && incoming().createdByUserId == existing().createdByUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'description', 'keyTopics', 'resourceIds', 'visibility', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(skillId);
+    }
+
+    // ---------------- Learning Resources (Admin manages, Signed-in views) ----------------
+    match /learning_resources/{resourceId} {
+      allow get: if isSignedIn() && isValidId(resourceId);
+      allow list: if isSignedIn() && resource.data.visibility == 'portal';
+      allow create: if isAdmin()
+        && isValidId(resourceId)
+        && isValidLearningResource(incoming())
+        && incoming().createdByUserId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(resourceId)
+        && isValidLearningResource(incoming())
+        && incoming().createdByUserId == existing().createdByUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'provider', 'url', 'category', 'format', 'description', 'visibility', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(resourceId);
+    }
+
+    // ---------------- Quiz Results (Students create/read own, Admin reads all) ----------------
+    match /quiz_results/{resultId} {
+      allow get: if isVerifiedUser() && isValidId(resultId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isStudent()
+        && isValidId(resultId)
+        && isValidQuizResult(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(resultId);
+    }
+
+    // ---------------- Contact Messages (PII Isolated, Admin manages) ----------------
+    match /contact_messages/{messageId} {
+      allow get: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().senderUid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().senderUid == existing().senderUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+  }
+}

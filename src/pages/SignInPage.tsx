@@ -7,7 +7,7 @@ import { InlineNotice } from '../components/FeedbackStates';
 
 export function SignInPage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, signInWithGoogle } = useAuth();
 
   const [role, setRole] = useState<UserRole>('student');
   const [email, setEmail] = useState('');
@@ -15,6 +15,22 @@ export function SignInPage() {
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const handleGoogleSignIn = async () => {
+    setFormError(null);
+    setErrors({});
+    setSubmitting(true);
+    try {
+      const res = await signInWithGoogle(role);
+      if (!res.ok || !res.user) {
+        setFormError(res.error ?? 'Google sign-in could not be completed.');
+      } else {
+        navigate(getHomePathForRole(res.user.role), { replace: true });
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const fillDemo = (targetRole: UserRole) => {
     setRole(targetRole);
@@ -79,7 +95,7 @@ export function SignInPage() {
             <span className="font-display fw-bold fs-4 text-dark">Career Guidance and Information Portal</span>
           </div>
           <p className="text-secondary small mb-0">
-            Sign in with your account role to access careers, courses, placement tools, and dashboards.
+            Sign in with Google for cloud sync or use a demo account to explore by role.
           </p>
         </div>
 
@@ -88,7 +104,7 @@ export function SignInPage() {
           <div className="col-12 col-lg-7">
             <div className="cgp-card p-4 p-md-5">
               <h1 className="h3 fw-bold mb-1">Sign In</h1>
-              <p className="text-secondary small mb-4">Select your role and enter your credentials to continue.</p>
+              <p className="text-secondary small mb-4">Select your role and continue with Google or your email credentials.</p>
 
               {/* Role selector */}
               <div className="mb-4">
@@ -138,6 +154,22 @@ export function SignInPage() {
                   {formError}
                 </InlineNotice>
               )}
+
+              <button
+                type="button"
+                className="btn-cgp-secondary w-100 mb-3"
+                onClick={handleGoogleSignIn}
+                disabled={submitting}
+              >
+                <span className="fw-bold" aria-hidden="true">G</span>
+                <span>Continue with Google (Cloud Sync)</span>
+              </button>
+
+              <div className="d-flex align-items-center gap-3 my-3">
+                <hr className="flex-grow-1 m-0" style={{ borderColor: 'var(--cgp-border)' }} />
+                <span className="small text-secondary">or sign in with local account</span>
+                <hr className="flex-grow-1 m-0" style={{ borderColor: 'var(--cgp-border)' }} />
+              </div>
 
               <form onSubmit={handleSubmit} noValidate>
                 <div className="mb-3">

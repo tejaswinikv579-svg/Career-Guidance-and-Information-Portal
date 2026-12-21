@@ -1,8 +1,24 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Pencil, Trash2, X, CheckCircle2, Ban, UserCheck } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, CheckCircle2, Ban, UserCheck, CloudUpload, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { dataService } from '../services/dataService';
+import {
+  saveCareerToCloud,
+  deleteCareerFromCloud,
+  saveCourseToCloud,
+  deleteCourseFromCloud,
+  saveJobToCloud,
+  deleteJobFromCloud,
+  saveInternshipToCloud,
+  deleteInternshipFromCloud,
+  saveResourceToCloud,
+  deleteResourceFromCloud,
+  updateTeacherApprovalInCloud,
+  updateContactMessageStatusInCloud,
+  deleteContactMessageFromCloud,
+  syncSampleCatalogToCloud,
+} from '../services/firebaseSyncService';
 import { CAREER_CATEGORIES } from '../data/seedData';
 import type {
   CareerRecord,
@@ -38,13 +54,14 @@ function splitCsv(value: string): string[] {
 }
 
 export function AdminDashboardPage() {
-  const { user } = useAuth();
+  const { user, isCloudUser, syncingCloud, refreshCloudData } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [refreshTick, setRefreshTick] = useState(0);
   const [banner, setBanner] = useState<{ type: 'success' | 'danger' | 'warning'; text: string } | null>(null);
+  const [syncingCatalog, setSyncingCatalog] = useState(false);
 
   // Modal state for Add / Edit forms
   const [modalOpen, setModalOpen] = useState(false);
@@ -69,6 +86,13 @@ export function AdminDashboardPage() {
     }
   }, [location, navigate]);
 
+  // Refresh local view whenever a background cloud fetch completes
+  useEffect(() => {
+    if (!syncingCloud) {
+      setRefreshTick((t) => t + 1);
+    }
+  }, [syncingCloud]);
+
   const reload = () => setRefreshTick((t) => t + 1);
 
   void refreshTick;
@@ -87,10 +111,48 @@ export function AdminDashboardPage() {
     setBanner({ type, text });
   };
 
+  const handleSyncSampleCatalog = async () => {
+    setSyncingCatalog(true);
+    try {
+      const count = await syncSampleCatalogToCloud();
+      await refreshCloudData();
+      reload();
+      flash('success', `Synced ${count} sample catalog items to Firestore.`);
+    } catch (err) {
+      flash('danger', err instanceof Error ? err.message : 'Unable to sync sample catalog to Firestore.');
+    } finally {
+      setSyncingCatalog(false);
+    }
+  };
+
+  const handleRefreshCloud = async () => {
+    try {
+      await refreshCloudData();
+      reload();
+      flash('success', 'Refreshed data from Firestore.');
+    } catch (err) {
+      flash('danger', err instanceof Error ? err.message : 'Unable to refresh cloud data.');
+    }
+  };
+
   // ---------------- Teacher Approval Handler ----------------
-  const setTeacherStatus = (teacherId: string, name: string, status: ApprovalStatus) => {
+  const setTeacherStatus = async (teacherId: string, name: string, status: ApprovalStatus) => {
     try {
       dataService.updateTeacherApprovalStatus(teacherId, status);
+      if (isCloudUser) {
+        try {
+          await updateTeacherApprovalInCloud(teacherId, status);
+        } catch (cloudErr) {
+          reload();
+          flash(
+            'warning',
+            `Updated ${name} locally to ${status}, but cloud sync failed: ${
+              cloudErr instanceof Error ? cloudErr.message : 'check Firestore permissions.'
+            }`
+          );
+          return;
+        }
+      }
       flash('success', `Updated ${name}'s status to ${status}.`);
       reload();
     } catch (err) {
@@ -277,13 +339,16 @@ export function AdminDashboardPage() {
     setFormError(null);
   };
 
-  const handleSave = (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
     const str = (k: string) => String(formState[k] ?? '').trim();
 
     try {
+      let cloudWarning: string | null = null;
+      let successMsg = '';
+
       if (modalEntity === 'career') {
         if (!str('title') || !str('shortDescription') || !str('qualification')) {
           setFormError('Title, short description, and qualification are required.');
@@ -307,12 +372,16 @@ export function AdminDashboardPage() {
           featured: Boolean(formState.featured),
           recommendedCourseIds: existing?.recommendedCourseIds ?? [],
         };
-        if (editingId) {
-          dataService.updateCareer(editingId, payload);
-          flash('success', `Updated career "${payload.title}".`);
-        } else {
-          dataService.createCareer(payload);
-          flash('success', `Added career "${payload.title}".`);
+        const saved = editingId
+          ? dataService.updateCareer(editingId, payload)
+          : dataService.createCareer(payload);
+        successMsg = editingId ? `Updated career "${payload.title}".` : `Added career "${payload.title}".`;
+        if (isCloudUser && saved) {
+          try {
+            await saveCareerToCloud(saved, !editingId);
+          } catch (cloudErr) {
+            cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud sync failed.';
+          }
         }
       } else if (modalEntity === 'course') {
         if (!str('name') || !str('shortDescription') || !str('duration')) {
@@ -339,12 +408,16 @@ export function AdminDashboardPage() {
           provider: str('provider'),
           popular: Boolean(formState.popular),
         };
-        if (editingId) {
-          dataService.updateCourse(editingId, payload);
-          flash('success', `Updated course "${payload.name}".`);
-        } else {
-          dataService.createCourse(payload);
-          flash('success', `Added course "${payload.name}".`);
+        const saved = editingId
+          ? dataService.updateCourse(editingId, payload)
+          : dataService.createCourse(payload);
+        successMsg = editingId ? `Updated course "${payload.name}".` : `Added course "${payload.name}".`;
+        if (isCloudUser && saved) {
+          try {
+            await saveCourseToCloud(saved, !editingId, 'admin');
+          } catch (cloudErr) {
+            cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud sync failed.';
+          }
         }
       } else if (modalEntity === 'job') {
         if (!str('title') || !str('company') || !str('deadline')) {
@@ -369,12 +442,16 @@ export function AdminDashboardPage() {
           isSampleEntry: Boolean(formState.isSampleEntry),
           postedAt: new Date().toISOString().slice(0, 10),
         };
-        if (editingId) {
-          dataService.updateJob(editingId, payload);
-          flash('success', `Updated job "${payload.title}".`);
-        } else {
-          dataService.createJob(payload);
-          flash('success', `Added job "${payload.title}".`);
+        const saved = editingId
+          ? dataService.updateJob(editingId, payload)
+          : dataService.createJob(payload);
+        successMsg = editingId ? `Updated job "${payload.title}".` : `Added job "${payload.title}".`;
+        if (isCloudUser && saved) {
+          try {
+            await saveJobToCloud(saved, !editingId, 'admin');
+          } catch (cloudErr) {
+            cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud sync failed.';
+          }
         }
       } else if (modalEntity === 'internship') {
         if (!str('title') || !str('company') || !str('deadline')) {
@@ -400,12 +477,18 @@ export function AdminDashboardPage() {
           isSampleEntry: Boolean(formState.isSampleEntry),
           postedAt: new Date().toISOString().slice(0, 10),
         };
-        if (editingId) {
-          dataService.updateInternship(editingId, payload);
-          flash('success', `Updated internship "${payload.title}".`);
-        } else {
-          dataService.createInternship(payload);
-          flash('success', `Added internship "${payload.title}".`);
+        const saved = editingId
+          ? dataService.updateInternship(editingId, payload)
+          : dataService.createInternship(payload);
+        successMsg = editingId
+          ? `Updated internship "${payload.title}".`
+          : `Added internship "${payload.title}".`;
+        if (isCloudUser && saved) {
+          try {
+            await saveInternshipToCloud(saved, !editingId, 'admin');
+          } catch (cloudErr) {
+            cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud sync failed.';
+          }
         }
       } else {
         if (!str('title') || !str('provider') || !/^https?:\/\//i.test(str('url'))) {
@@ -420,13 +503,23 @@ export function AdminDashboardPage() {
           format: (str('format') || 'Documentation') as LearningResourceRecord['format'],
           description: str('description'),
         };
-        if (editingId) {
-          dataService.updateLearningResource(editingId, payload);
-          flash('success', `Updated resource "${payload.title}".`);
-        } else {
-          dataService.createLearningResource(payload);
-          flash('success', `Added resource "${payload.title}".`);
+        const saved = editingId
+          ? dataService.updateLearningResource(editingId, payload)
+          : dataService.createLearningResource(payload);
+        successMsg = editingId ? `Updated resource "${payload.title}".` : `Added resource "${payload.title}".`;
+        if (isCloudUser && saved) {
+          try {
+            await saveResourceToCloud(saved, !editingId);
+          } catch (cloudErr) {
+            cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud sync failed.';
+          }
         }
+      }
+
+      if (cloudWarning) {
+        flash('warning', `${successMsg} Saved locally, but cloud sync failed: ${cloudWarning}`);
+      } else {
+        flash('success', successMsg);
       }
 
       setModalOpen(false);
@@ -436,7 +529,7 @@ export function AdminDashboardPage() {
     }
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
       const { entity, id, label } = deleteTarget;
@@ -447,8 +540,27 @@ export function AdminDashboardPage() {
       else if (entity === 'resource') dataService.deleteLearningResource(id);
       else if (entity === 'message') dataService.deleteContactMessage(id);
       else if (entity === 'user') dataService.deleteUser(id);
+
+      let cloudWarning: string | null = null;
+      if (isCloudUser && entity !== 'user') {
+        try {
+          if (entity === 'career') await deleteCareerFromCloud(id);
+          else if (entity === 'course') await deleteCourseFromCloud(id);
+          else if (entity === 'job') await deleteJobFromCloud(id);
+          else if (entity === 'internship') await deleteInternshipFromCloud(id);
+          else if (entity === 'resource') await deleteResourceFromCloud(id);
+          else if (entity === 'message') await deleteContactMessageFromCloud(id);
+        } catch (cloudErr) {
+          cloudWarning = cloudErr instanceof Error ? cloudErr.message : 'Cloud delete failed.';
+        }
+      }
+
       setDeleteTarget(null);
-      flash('success', `Deleted "${label}".`);
+      if (cloudWarning) {
+        flash('warning', `Deleted "${label}" locally, but cloud sync failed: ${cloudWarning}`);
+      } else {
+        flash('success', `Deleted "${label}".`);
+      }
       reload();
     } catch (err) {
       setDeleteTarget(null);
@@ -456,8 +568,21 @@ export function AdminDashboardPage() {
     }
   };
 
-  const toggleMessageStatus = (id: string, current: 'New' | 'Reviewed') => {
-    dataService.updateContactMessageStatus(id, current === 'New' ? 'Reviewed' : 'New');
+  const toggleMessageStatus = async (id: string, current: 'New' | 'Reviewed') => {
+    const nextStatus: 'New' | 'Reviewed' = current === 'New' ? 'Reviewed' : 'New';
+    dataService.updateContactMessageStatus(id, nextStatus);
+    if (isCloudUser) {
+      try {
+        await updateContactMessageStatusInCloud(id, nextStatus);
+      } catch (cloudErr) {
+        flash(
+          'warning',
+          `Updated message locally, but cloud sync failed: ${
+            cloudErr instanceof Error ? cloudErr.message : 'check permissions.'
+          }`
+        );
+      }
+    }
     reload();
   };
 
@@ -567,6 +692,27 @@ export function AdminDashboardPage() {
                       <Plus size={16} /> Add Resource
                     </button>
                   </div>
+                  {isCloudUser && (
+                    <div className="d-flex flex-wrap gap-2 mt-3 pt-3 border-top">
+                      <button
+                        type="button"
+                        className="btn-cgp-primary"
+                        onClick={handleSyncSampleCatalog}
+                        disabled={syncingCatalog || syncingCloud}
+                      >
+                        <CloudUpload size={16} />{' '}
+                        {syncingCatalog ? 'Syncing Catalog...' : 'Sync Sample Catalog to Cloud'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-cgp-secondary"
+                        onClick={handleRefreshCloud}
+                        disabled={syncingCloud || syncingCatalog}
+                      >
+                        <RefreshCw size={16} /> Refresh Cloud Data
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="col-12 col-lg-6">

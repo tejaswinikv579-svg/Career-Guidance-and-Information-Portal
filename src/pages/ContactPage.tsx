@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Mail, MapPin, Phone, Send } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { dataService } from '../services/dataService';
+import { saveContactMessageToCloud } from '../services/firebaseSyncService';
 import { InlineNotice } from '../components/FeedbackStates';
 
 interface ContactErrors {
@@ -11,12 +13,21 @@ interface ContactErrors {
 }
 
 export function ContactPage() {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const { user, isCloudUser } = useAuth();
+  const [name, setName] = useState(user?.name ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [errors, setErrors] = useState<ContactErrors>({});
   const [submitted, setSubmitted] = useState(false);
+  const [cloudWarning, setCloudWarning] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isCloudUser && user?.email) {
+      setEmail(user.email);
+    }
+  }, [isCloudUser, user?.email]);
 
   const validate = (): ContactErrors => {
     const next: ContactErrors = {};
@@ -27,25 +38,43 @@ export function ContactPage() {
     return next;
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(false);
+    setCloudWarning(null);
     const nextErrors = validate();
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    dataService.createContactMessage({
-      name: name.trim(),
-      email: email.trim(),
-      subject: subject.trim(),
-      message: message.trim(),
-    });
+    setSubmitting(true);
+    try {
+      const created = dataService.createContactMessage({
+        name: name.trim(),
+        email: (isCloudUser && user?.email ? user.email : email).trim(),
+        subject: subject.trim(),
+        message: message.trim(),
+      });
 
-    setName('');
-    setEmail('');
-    setSubject('');
-    setMessage('');
-    setSubmitted(true);
+      if (isCloudUser) {
+        try {
+          await saveContactMessageToCloud(created);
+        } catch (cloudErr) {
+          setCloudWarning(
+            cloudErr instanceof Error ? cloudErr.message : 'Saved locally, but cloud sync failed.'
+          );
+        }
+      }
+
+      if (!isCloudUser) {
+        setName('');
+        setEmail('');
+      }
+      setSubject('');
+      setMessage('');
+      setSubmitted(true);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -69,9 +98,10 @@ export function ContactPage() {
                 <h2 className="h4 fw-bold mb-3">Send a message</h2>
 
                 {submitted && (
-                  <InlineNotice variant="success" className="mb-3">
-                    Thank you! Your message has been saved successfully. Portal administrators can review it under
-                    Contact Messages in the dashboard.
+                  <InlineNotice variant={cloudWarning ? 'warning' : 'success'} className="mb-3">
+                    {cloudWarning
+                      ? `Your message was saved locally, but could not be synced to the cloud: ${cloudWarning}`
+                      : 'Thank you! Your message has been saved successfully. Portal administrators can review it under Contact Messages in the dashboard.'}
                   </InlineNotice>
                 )}
 
@@ -104,12 +134,16 @@ export function ContactPage() {
                         type="email"
                         className={`form-control ${errors.email ? 'is-invalid' : ''}`}
                         value={email}
+                        readOnly={Boolean(isCloudUser && user?.email)}
                         onChange={(e) => {
                           setEmail(e.target.value);
                           if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
                         }}
                         placeholder="you@college.edu"
                       />
+                      {isCloudUser && user?.email && (
+                        <div className="form-text">Using your verified Google sign-in email.</div>
+                      )}
                       {errors.email && <div className="invalid-feedback">{errors.email}</div>}
                     </div>
 
@@ -150,9 +184,9 @@ export function ContactPage() {
                     </div>
 
                     <div className="col-12">
-                      <button type="submit" className="btn-cgp-primary">
+                      <button type="submit" className="btn-cgp-primary" disabled={submitting}>
                         <Send size={16} aria-hidden="true" />
-                        <span>Send Message</span>
+                        <span>{submitting ? 'Sending...' : 'Send Message'}</span>
                       </button>
                     </div>
                   </div>

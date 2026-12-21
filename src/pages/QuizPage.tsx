@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, RotateCcw, CheckCircle2, Info } from 'lucide-react';
 import { dataService } from '../services/dataService';
+import { saveQuizResultToCloud } from '../services/firebaseSyncService';
 import { useAuth } from '../context/AuthContext';
 import type { QuizRecommendation } from '../types/models';
 import { InlineNotice } from '../components/FeedbackStates';
@@ -9,7 +10,7 @@ import { InlineNotice } from '../components/FeedbackStates';
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
 export function QuizPage() {
-  const { user } = useAuth();
+  const { user, isCloudUser } = useAuth();
   const questions = useMemo(() => dataService.getQuizQuestions(), []);
   const options = useMemo(() => dataService.getQuizOptions(), []);
   const careers = useMemo(() => dataService.getCareers(), []);
@@ -94,7 +95,7 @@ export function QuizPage() {
     setResults(top3);
 
     if (user && user.role === 'student') {
-      dataService.saveQuizResult({
+      const saved = dataService.saveQuizResult({
         userId: user.id,
         userName: user.name,
         userEmail: user.email,
@@ -103,6 +104,11 @@ export function QuizPage() {
         topCareers: top3,
       });
       setSavedToAccount(true);
+      if (isCloudUser) {
+        saveQuizResultToCloud(saved).catch((err) => {
+          console.error('Failed to sync quiz result to Firestore:', err);
+        });
+      }
     } else {
       setSavedToAccount(false);
     }
